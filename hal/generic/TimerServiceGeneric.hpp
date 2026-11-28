@@ -31,6 +31,7 @@ namespace hal
 
             std::recursive_mutex mutex;
             TimerServiceGeneric* service;
+            bool triggering = false;
         };
 
         void WaitForTrigger();

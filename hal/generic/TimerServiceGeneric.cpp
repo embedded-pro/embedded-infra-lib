@@ -1,5 +1,6 @@
 #include "hal/generic/TimerServiceGeneric.hpp"
 #include "infra/event/EventDispatcher.hpp"
+#include "infra/util/ReallyAssert.hpp"
 
 namespace hal
 {
@@ -16,7 +17,9 @@ namespace hal
     TimerServiceGeneric::~TimerServiceGeneric()
     {
         {
+            // The token lock is recursive: in a timer callback of this service it is already held, and triggering is set
             std::scoped_lock lock{ lifetime->mutex };
+            really_assert(!lifetime->triggering);
             lifetime->service = nullptr;
         }
 
@@ -69,12 +72,16 @@ namespace hal
             {
                 nextTrigger = infra::TimePoint::max();
 
-                // A scheduled action can outlive the service: it reaches the service only through the lifetime token
+                // The action can outlive the service: reach it only through the token.
                 infra::EventDispatcher::Instance().Schedule([token = lifetime]()
                     {
                         std::scoped_lock tokenLock{ token->mutex };
                         if (token->service != nullptr)
+                        {
+                            token->triggering = true;
                             token->service->Trigger();
+                            token->triggering = false;
+                        }
                     });
             }
         }
