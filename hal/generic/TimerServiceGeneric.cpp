@@ -17,9 +17,9 @@ namespace hal
     TimerServiceGeneric::~TimerServiceGeneric()
     {
         {
-            // The token lock is recursive: in a timer callback of this service it is already held, and triggering is set
+            // A timer callback of this service would otherwise wait for its own token lock
+            really_assert(lifetime->triggeringThread.load() != std::this_thread::get_id());
             std::scoped_lock lock{ lifetime->mutex };
-            really_assert(!lifetime->triggering);
             lifetime->service = nullptr;
         }
 
@@ -78,9 +78,9 @@ namespace hal
                         std::scoped_lock tokenLock{ token->mutex };
                         if (token->service != nullptr)
                         {
-                            token->triggering = true;
+                            token->triggeringThread = std::this_thread::get_id();
                             token->service->Trigger();
-                            token->triggering = false;
+                            token->triggeringThread = std::thread::id{};
                         }
                     });
             }

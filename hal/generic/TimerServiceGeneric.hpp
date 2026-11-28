@@ -2,6 +2,7 @@
 #define HAL_TIMER_SERVICE_GENERIC_HPP
 
 #include "infra/timer/TimerService.hpp"
+#include <atomic>
 #include <condition_variable>
 #include <memory>
 #include <mutex>
@@ -29,9 +30,9 @@ namespace hal
                 : service(service)
             {}
 
-            std::recursive_mutex mutex;
+            std::mutex mutex;
             TimerServiceGeneric* service;
-            bool triggering = false;
+            std::atomic<std::thread::id> triggeringThread{};
         };
 
         void WaitForTrigger();
