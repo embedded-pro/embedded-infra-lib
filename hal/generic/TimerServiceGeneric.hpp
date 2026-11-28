@@ -2,8 +2,8 @@
 #define HAL_TIMER_SERVICE_GENERIC_HPP
 
 #include "infra/timer/TimerService.hpp"
+#include "infra/util/IntrusiveForwardList.hpp"
 #include <condition_variable>
-#include <memory>
 #include <mutex>
 #include <thread>
 
@@ -11,6 +11,7 @@ namespace hal
 {
     class TimerServiceGeneric
         : public infra::TimerService
+        , public infra::IntrusiveForwardList<TimerServiceGeneric>::NodeType
     {
     public:
         explicit TimerServiceGeneric(uint32_t id = infra::systemTimerServiceId);
@@ -23,25 +24,19 @@ namespace hal
         infra::Duration Resolution() const override;
 
     private:
-        struct Lifetime
-        {
-            explicit Lifetime(TimerServiceGeneric* service)
-                : service(service)
-            {}
-
-            std::recursive_mutex mutex;
-            TimerServiceGeneric* service;
-        };
+        static infra::IntrusiveForwardList<TimerServiceGeneric>& LiveServices();
+        static std::recursive_mutex& LiveServicesMutex();
+        static void TriggerIfLive(const TimerServiceGeneric* service);
 
         void WaitForTrigger();
         void Trigger();
 
     private:
-        std::shared_ptr<Lifetime> lifetime;
         std::condition_variable_any condition;
         std::recursive_mutex mutex;
         infra::TimePoint nextTrigger;
         bool quit = false;
+        bool triggering = false;
         std::thread triggerThread;
     };
 }

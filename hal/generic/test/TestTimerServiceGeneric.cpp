@@ -3,6 +3,7 @@
 #include "infra/timer/Timer.hpp"
 #include "gtest/gtest.h"
 #include <chrono>
+#include <optional>
 #include <thread>
 
 namespace
@@ -31,25 +32,42 @@ TEST_F(TimerServiceGenericTest, destruction_without_timer_finishes)
         hal::TimerServiceGeneric timerService{ timerServiceId };
 }
 
-TEST_F(TimerServiceGenericTest, action_scheduled_for_an_elapsed_trigger_does_not_reach_a_destroyed_service)
+TEST_F(TimerServiceGenericTest, action_queued_for_an_elapsed_trigger_does_not_reach_the_destroyed_service)
 {
-    bool fired = false;
-
     {
         hal::TimerServiceGeneric timerService{ timerServiceId };
-        infra::TimerSingleShot timer{ std::chrono::milliseconds(1), [&fired]
-            {
-                fired = true;
-            },
-            timerServiceId };
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        infra::TimerSingleShot timer{ std::chrono::microseconds(1), [] {}, timerServiceId };
+        while (IsIdle())
+            std::this_thread::yield();
     }
 
+    ASSERT_FALSE(IsIdle());
     ExecuteAllActions();
-    EXPECT_FALSE(fired);
+    EXPECT_TRUE(IsIdle());
 }
 
-// Destruction races with a trigger that elapses: the trigger thread may schedule after quit is set
+TEST_F(TimerServiceGenericTest, destruction_from_a_timer_callback_is_refused)
+{
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+
+    auto destroyFromCallback = [this]()
+    {
+        std::optional<hal::TimerServiceGeneric> timerService{ std::in_place, timerServiceId };
+        infra::TimerSingleShot timer{ std::chrono::microseconds(1), [&timerService]
+            {
+                timerService.reset();
+            },
+            timerServiceId };
+        ExecuteUntil([&timerService]
+            {
+                return !timerService;
+            });
+    };
+
+    EXPECT_DEATH(destroyFromCallback(), "");
+}
+
+// Destruction races with a trigger that elapses while quit is set
 TEST_F(TimerServiceGenericTest, destruction_with_a_trigger_elapsing_finishes)
 {
     for (int cycle = 0; cycle != 2000; ++cycle)

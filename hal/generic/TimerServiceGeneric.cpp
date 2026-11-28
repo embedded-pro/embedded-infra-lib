@@ -1,23 +1,31 @@
 #include "hal/generic/TimerServiceGeneric.hpp"
 #include "infra/event/EventDispatcher.hpp"
+#include "infra/util/ReallyAssert.hpp"
 
 namespace hal
 {
     TimerServiceGeneric::TimerServiceGeneric(uint32_t id)
         : infra::TimerService(id)
-        , lifetime(std::make_shared<Lifetime>(this))
         , nextTrigger(NextTrigger())
-        , triggerThread([this]()
-              {
-                  WaitForTrigger();
-              })
-    {}
+    {
+        {
+            std::scoped_lock lock{ LiveServicesMutex() };
+            LiveServices().push_front(*this);
+        }
+
+        triggerThread = std::thread([this]()
+            {
+                WaitForTrigger();
+            });
+    }
 
     TimerServiceGeneric::~TimerServiceGeneric()
     {
         {
-            std::scoped_lock lock{ lifetime->mutex };
-            lifetime->service = nullptr;
+            // The lock is recursive: in a timer callback of this service it is already held, and triggering is set
+            std::scoped_lock lock{ LiveServicesMutex() };
+            really_assert(!triggering);
+            LiveServices().erase_slow(*this);
         }
 
         {
@@ -47,6 +55,33 @@ namespace hal
         return std::chrono::duration<long long, std::chrono::system_clock::period>(1);
     }
 
+    infra::IntrusiveForwardList<TimerServiceGeneric>& TimerServiceGeneric::LiveServices()
+    {
+        static infra::IntrusiveForwardList<TimerServiceGeneric> liveServices;
+        return liveServices;
+    }
+
+    std::recursive_mutex& TimerServiceGeneric::LiveServicesMutex()
+    {
+        static std::recursive_mutex liveServicesMutex;
+        return liveServicesMutex;
+    }
+
+    void TimerServiceGeneric::TriggerIfLive(const TimerServiceGeneric* service)
+    {
+        std::scoped_lock lock{ LiveServicesMutex() };
+
+        // Compare addresses only: the service may be destroyed, so it is never dereferenced before it is found
+        for (auto& live : LiveServices())
+            if (&live == service)
+            {
+                live.triggering = true;
+                live.Trigger();
+                live.triggering = false;
+                return;
+            }
+    }
+
     void TimerServiceGeneric::Trigger()
     {
         std::unique_lock<std::recursive_mutex> eventLock(mutex);
@@ -69,12 +104,10 @@ namespace hal
             {
                 nextTrigger = infra::TimePoint::max();
 
-                // A scheduled action can outlive the service: it reaches the service only through the lifetime token
-                infra::EventDispatcher::Instance().Schedule([token = lifetime]()
+                // The action can outlive the service: reach it only through the live-service list
+                infra::EventDispatcher::Instance().Schedule([service = this]()
                     {
-                        std::scoped_lock tokenLock{ token->mutex };
-                        if (token->service != nullptr)
-                            token->service->Trigger();
+                        TriggerIfLive(service);
                     });
             }
         }
