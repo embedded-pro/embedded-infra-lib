@@ -2,7 +2,9 @@
 #define HAL_TIMER_SERVICE_GENERIC_HPP
 
 #include "infra/timer/TimerService.hpp"
+#include <atomic>
 #include <condition_variable>
+#include <memory>
 #include <mutex>
 #include <thread>
 
@@ -22,9 +24,22 @@ namespace hal
         infra::Duration Resolution() const override;
 
     private:
+        struct Lifetime
+        {
+            explicit Lifetime(TimerServiceGeneric* service)
+                : service(service)
+            {}
+
+            std::mutex mutex;
+            TimerServiceGeneric* service;
+            std::atomic<std::thread::id> triggeringThread{};
+        };
+
         void WaitForTrigger();
+        void Trigger();
 
     private:
+        std::shared_ptr<Lifetime> lifetime;
         std::condition_variable_any condition;
         std::recursive_mutex mutex;
         infra::TimePoint nextTrigger;
