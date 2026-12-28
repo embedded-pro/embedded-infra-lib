@@ -54,3 +54,9 @@ TEST_F(FlashHomogeneousTest, address_of_sector)
     EXPECT_EQ(8, flash.AddressOfSector(1));
     EXPECT_EQ(16, flash.AddressOfSector(2));
 }
+
+TEST_F(FlashHomogeneousTest, address_past_the_last_sector_is_the_total_size)
+{
+    EXPECT_EQ(24, flash.AddressOfSector(3));
+    EXPECT_EQ(flash.TotalSize(), flash.AddressOfSector(flash.NumberOfSectors()));
+}

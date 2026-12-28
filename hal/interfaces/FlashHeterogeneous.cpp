@@ -38,7 +38,7 @@ namespace hal
     template<class T>
     T FlashHeterogeneousBase<T>::AddressOfSector(T sectorIndex) const
     {
-        assert(sectorIndex < sectors.size());
+        assert(sectorIndex <= sectors.size());
 
         T address = 0;
 
